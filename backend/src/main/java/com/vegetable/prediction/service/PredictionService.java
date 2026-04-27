@@ -288,7 +288,7 @@ public class PredictionService {
         });
     }
     
-    @Cacheable(value = "predictions", key = "#vegetableId + '_' + #type")
+    @Cacheable(value = "predictions", key = "#vegetableId + '_' + #type + '_' + T(java.time.LocalDate).now().toString()")
     public PredictionResponse getLatestPrediction(Long vegetableId, String type) {
         Vegetable vegetable = vegetableRepository.findById(vegetableId)
             .orElseThrow(() -> new RuntimeException("Vegetable not found: " + vegetableId));
