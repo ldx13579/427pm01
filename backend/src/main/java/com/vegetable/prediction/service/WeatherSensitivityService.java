@@ -100,6 +100,19 @@ public class WeatherSensitivityService {
         sensitivity.setLastAnalyzedDate(LocalDate.now());
         sensitivity.setSampleDays(sampleDays);
         
+        SeasonalSalesSummary seasonalSummary = calculateFullSeasonalSales(vegetable.getId(), regionCode);
+        
+        sensitivity.setSpringBaseDailySales(seasonalSummary.springBaseSales);
+        sensitivity.setSummerBaseDailySales(seasonalSummary.summerBaseSales);
+        sensitivity.setAutumnBaseDailySales(seasonalSummary.autumnBaseSales);
+        sensitivity.setWinterBaseDailySales(seasonalSummary.winterBaseSales);
+        sensitivity.setOverallBaseDailySales(seasonalSummary.overallBaseSales);
+        sensitivity.setSpringSalesDays(seasonalSummary.springDays);
+        sensitivity.setSummerSalesDays(seasonalSummary.summerDays);
+        sensitivity.setAutumnSalesDays(seasonalSummary.autumnDays);
+        sensitivity.setWinterSalesDays(seasonalSummary.winterDays);
+        sensitivity.setTotalSalesDays(seasonalSummary.totalDays);
+        
         if (weatherData.isEmpty() || salesData.isEmpty()) {
             setDefaultSensitivity(sensitivity, vegetable);
             sensitivity.setConfidenceLevel(BigDecimal.valueOf(0.3));
@@ -173,8 +186,9 @@ public class WeatherSensitivityService {
             }
         }
         
-        double overallAvgSales = allDailySales.isEmpty() ? 50.0 : 
-            allDailySales.stream().mapToDouble(Double::doubleValue).average().orElse(50.0);
+        double overallAvgSales = seasonalSummary.overallBaseSales.doubleValue() > 0 
+            ? seasonalSummary.overallBaseSales.doubleValue() 
+            : (allDailySales.isEmpty() ? 50.0 : allDailySales.stream().mapToDouble(Double::doubleValue).average().orElse(50.0));
         
         if (temps.size() >= 10) {
             BigDecimal[] tempResult = calculateCorrelationAndSensitivity(temps, sales);
@@ -219,10 +233,10 @@ public class WeatherSensitivityService {
             sensitivity.setWindSensitivity(BigDecimal.valueOf(0.1));
         }
         
-        sensitivity.setSeasonalFactorSpring(calculateSeasonalFactor(seasonalSales.get("SPRING"), overallAvgSales));
-        sensitivity.setSeasonalFactorSummer(calculateSeasonalFactor(seasonalSales.get("SUMMER"), overallAvgSales));
-        sensitivity.setSeasonalFactorAutumn(calculateSeasonalFactor(seasonalSales.get("AUTUMN"), overallAvgSales));
-        sensitivity.setSeasonalFactorWinter(calculateSeasonalFactor(seasonalSales.get("WINTER"), overallAvgSales));
+        sensitivity.setSeasonalFactorSpring(calculateSeasonalFactorFromSummary(seasonalSummary, "SPRING"));
+        sensitivity.setSeasonalFactorSummer(calculateSeasonalFactorFromSummary(seasonalSummary, "SUMMER"));
+        sensitivity.setSeasonalFactorAutumn(calculateSeasonalFactorFromSummary(seasonalSummary, "AUTUMN"));
+        sensitivity.setSeasonalFactorWinter(calculateSeasonalFactorFromSummary(seasonalSummary, "WINTER"));
         
         if (tempDeviationResult.getTotalCount() > 0) {
             BigDecimal weightedDeviation = tempDeviationResult.getTotalSquaredDeviation()
@@ -230,10 +244,53 @@ public class WeatherSensitivityService {
             BigDecimal extremeImpact = weightedDeviation.multiply(BigDecimal.valueOf(0.05));
             sensitivity.setExtremeTempImpact(extremeImpact);
             
+            BigDecimal highCoeff = BigDecimal.ZERO;
+            if (tempDeviationResult.getAboveCount() > 0) {
+                BigDecimal highAvgDeviation = tempDeviationResult.getAboveDeviationSum()
+                    .divide(BigDecimal.valueOf(tempDeviationResult.getAboveCount()), 4, RoundingMode.HALF_UP);
+                highCoeff = highAvgDeviation.multiply(BigDecimal.valueOf(0.05));
+            }
+            sensitivity.setHighTempDeviationCoeff(highCoeff);
+            
+            BigDecimal lowCoeff = BigDecimal.ZERO;
+            if (tempDeviationResult.getBelowCount() > 0) {
+                BigDecimal lowAvgDeviation = tempDeviationResult.getBelowDeviationSum()
+                    .divide(BigDecimal.valueOf(tempDeviationResult.getBelowCount()), 4, RoundingMode.HALF_UP);
+                lowCoeff = lowAvgDeviation.multiply(BigDecimal.valueOf(0.05));
+            }
+            sensitivity.setLowTempDeviationCoeff(lowCoeff);
+            
+            BigDecimal highImpact = BigDecimal.ZERO;
+            if (tempDeviationResult.getAboveCount() > 0) {
+                BigDecimal highSquaredAvg = tempDeviationResult.getAboveSquaredDeviation()
+                    .divide(BigDecimal.valueOf(tempDeviationResult.getAboveCount()), 4, RoundingMode.HALF_UP);
+                highImpact = highSquaredAvg.multiply(BigDecimal.valueOf(0.05));
+            }
+            sensitivity.setHighTempImpact(highImpact);
+            
+            BigDecimal lowImpact = BigDecimal.ZERO;
+            if (tempDeviationResult.getBelowCount() > 0) {
+                BigDecimal lowSquaredAvg = tempDeviationResult.getBelowSquaredDeviation()
+                    .divide(BigDecimal.valueOf(tempDeviationResult.getBelowCount()), 4, RoundingMode.HALF_UP);
+                lowImpact = lowSquaredAvg.multiply(BigDecimal.valueOf(0.05));
+            }
+            sensitivity.setLowTempImpact(lowImpact);
+            
+            sensitivity.setHighTempCount(tempDeviationResult.getAboveCount());
+            sensitivity.setLowTempCount(tempDeviationResult.getBelowCount());
+            
             String tempImpactDirection = determineTempImpactDirection(tempDeviationResult);
+            sensitivity.setTempImpactDirection(tempImpactDirection);
             log.debug("Temperature impact direction for {}: {}", vegetable.getName(), tempImpactDirection);
         } else {
             sensitivity.setExtremeTempImpact(BigDecimal.valueOf(0.2));
+            sensitivity.setHighTempDeviationCoeff(BigDecimal.ZERO);
+            sensitivity.setLowTempDeviationCoeff(BigDecimal.ZERO);
+            sensitivity.setHighTempImpact(BigDecimal.ZERO);
+            sensitivity.setLowTempImpact(BigDecimal.ZERO);
+            sensitivity.setHighTempCount(0);
+            sensitivity.setLowTempCount(0);
+            sensitivity.setTempImpactDirection("NONE");
         }
         
         sensitivity.setHeavyRainImpact(BigDecimal.valueOf(0.35));
@@ -260,37 +317,46 @@ public class WeatherSensitivityService {
     private void calculateWeightedTempDeviation(TempDeviationResult result, 
             double temp, double optMin, double optMax) {
         
-        double optCenter = (optMin + optMax) / 2.0;
         double optRange = optMax - optMin;
         
         if (temp < optMin) {
             double deviation = optMin - temp;
             double deviationRatio = deviation / Math.max(optRange, 1.0);
+            double squaredDeviation = deviation * deviation;
             
             result.setTotalSquaredDeviation(result.getTotalSquaredDeviation()
-                .add(BigDecimal.valueOf(deviation * deviation)));
+                .add(BigDecimal.valueOf(squaredDeviation)));
             result.setTotalAbsoluteDeviation(result.getTotalAbsoluteDeviation()
                 .add(BigDecimal.valueOf(deviation)));
             result.setTotalDeviationRatio(result.getTotalDeviationRatio()
                 .add(BigDecimal.valueOf(deviationRatio)));
+            
             result.setBelowCount(result.getBelowCount() + 1);
             result.setBelowDeviationSum(result.getBelowDeviationSum()
                 .add(BigDecimal.valueOf(deviation)));
+            result.setBelowSquaredDeviation(result.getBelowSquaredDeviation()
+                .add(BigDecimal.valueOf(squaredDeviation)));
+            
             result.setTotalCount(result.getTotalCount() + 1);
             
         } else if (temp > optMax) {
             double deviation = temp - optMax;
             double deviationRatio = deviation / Math.max(optRange, 1.0);
+            double squaredDeviation = deviation * deviation;
             
             result.setTotalSquaredDeviation(result.getTotalSquaredDeviation()
-                .add(BigDecimal.valueOf(deviation * deviation)));
+                .add(BigDecimal.valueOf(squaredDeviation)));
             result.setTotalAbsoluteDeviation(result.getTotalAbsoluteDeviation()
                 .add(BigDecimal.valueOf(deviation)));
             result.setTotalDeviationRatio(result.getTotalDeviationRatio()
                 .add(BigDecimal.valueOf(deviationRatio)));
+            
             result.setAboveCount(result.getAboveCount() + 1);
             result.setAboveDeviationSum(result.getAboveDeviationSum()
                 .add(BigDecimal.valueOf(deviation)));
+            result.setAboveSquaredDeviation(result.getAboveSquaredDeviation()
+                .add(BigDecimal.valueOf(squaredDeviation)));
+            
             result.setTotalCount(result.getTotalCount() + 1);
         }
     }
@@ -627,7 +693,149 @@ public class WeatherSensitivityService {
         dto.setSeasonalFactorWinter(sensitivity.getSeasonalFactorWinter());
         dto.setExtremeTempImpact(sensitivity.getExtremeTempImpact());
         dto.setHeavyRainImpact(sensitivity.getHeavyRainImpact());
+        
+        dto.setHighTempDeviationCoeff(sensitivity.getHighTempDeviationCoeff());
+        dto.setLowTempDeviationCoeff(sensitivity.getLowTempDeviationCoeff());
+        dto.setHighTempImpact(sensitivity.getHighTempImpact());
+        dto.setLowTempImpact(sensitivity.getLowTempImpact());
+        dto.setHighTempCount(sensitivity.getHighTempCount());
+        dto.setLowTempCount(sensitivity.getLowTempCount());
+        dto.setTempImpactDirection(sensitivity.getTempImpactDirection());
+        
+        dto.setSpringBaseDailySales(sensitivity.getSpringBaseDailySales());
+        dto.setSummerBaseDailySales(sensitivity.getSummerBaseDailySales());
+        dto.setAutumnBaseDailySales(sensitivity.getAutumnBaseDailySales());
+        dto.setWinterBaseDailySales(sensitivity.getWinterBaseDailySales());
+        dto.setOverallBaseDailySales(sensitivity.getOverallBaseDailySales());
+        dto.setSpringSalesDays(sensitivity.getSpringSalesDays());
+        dto.setSummerSalesDays(sensitivity.getSummerSalesDays());
+        dto.setAutumnSalesDays(sensitivity.getAutumnSalesDays());
+        dto.setWinterSalesDays(sensitivity.getWinterSalesDays());
+        dto.setTotalSalesDays(sensitivity.getTotalSalesDays());
+        
         return dto;
+    }
+    
+    private SeasonalSalesSummary calculateFullSeasonalSales(Long vegetableId, String regionCode) {
+        SeasonalSalesSummary summary = new SeasonalSalesSummary();
+        
+        List<SalesData> allSalesData = salesDataRepository
+            .findByVegetableIdAndRegionCode(vegetableId, regionCode);
+        
+        if (allSalesData.isEmpty()) {
+            log.debug("No full sales data found for vegetable {} in region {}", vegetableId, regionCode);
+            return summary;
+        }
+        
+        BigDecimal springTotal = BigDecimal.ZERO;
+        BigDecimal summerTotal = BigDecimal.ZERO;
+        BigDecimal autumnTotal = BigDecimal.ZERO;
+        BigDecimal winterTotal = BigDecimal.ZERO;
+        BigDecimal overallTotal = BigDecimal.ZERO;
+        
+        int springDays = 0;
+        int summerDays = 0;
+        int autumnDays = 0;
+        int winterDays = 0;
+        int totalDays = 0;
+        
+        Map<LocalDate, BigDecimal> dailySales = new HashMap<>();
+        
+        for (SalesData sale : allSalesData) {
+            if (sale.getQuantity() == null || sale.getSaleTime() == null) continue;
+            
+            LocalDate date = sale.getSaleTime().toLocalDate();
+            dailySales.merge(date, sale.getQuantity(), BigDecimal::add);
+        }
+        
+        for (Map.Entry<LocalDate, BigDecimal> entry : dailySales.entrySet()) {
+            LocalDate date = entry.getKey();
+            BigDecimal quantity = entry.getValue();
+            int month = date.getMonthValue();
+            
+            overallTotal = overallTotal.add(quantity);
+            totalDays++;
+            
+            if (month >= 3 && month <= 5) {
+                springTotal = springTotal.add(quantity);
+                springDays++;
+            } else if (month >= 6 && month <= 8) {
+                summerTotal = summerTotal.add(quantity);
+                summerDays++;
+            } else if (month >= 9 && month <= 11) {
+                autumnTotal = autumnTotal.add(quantity);
+                autumnDays++;
+            } else {
+                winterTotal = winterTotal.add(quantity);
+                winterDays++;
+            }
+        }
+        
+        if (springDays > 0) {
+            summary.springBaseSales = springTotal.divide(BigDecimal.valueOf(springDays), 4, RoundingMode.HALF_UP);
+        }
+        if (summerDays > 0) {
+            summary.summerBaseSales = summerTotal.divide(BigDecimal.valueOf(summerDays), 4, RoundingMode.HALF_UP);
+        }
+        if (autumnDays > 0) {
+            summary.autumnBaseSales = autumnTotal.divide(BigDecimal.valueOf(autumnDays), 4, RoundingMode.HALF_UP);
+        }
+        if (winterDays > 0) {
+            summary.winterBaseSales = winterTotal.divide(BigDecimal.valueOf(winterDays), 4, RoundingMode.HALF_UP);
+        }
+        if (totalDays > 0) {
+            summary.overallBaseSales = overallTotal.divide(BigDecimal.valueOf(totalDays), 4, RoundingMode.HALF_UP);
+        }
+        
+        summary.springDays = springDays;
+        summary.summerDays = summerDays;
+        summary.autumnDays = autumnDays;
+        summary.winterDays = winterDays;
+        summary.totalDays = totalDays;
+        
+        log.debug("Full seasonal sales summary for vegetable {} in {}: spring={}days, summer={}days, autumn={}days, winter={}days, total={}days",
+            vegetableId, regionCode, springDays, summerDays, autumnDays, winterDays, totalDays);
+        
+        return summary;
+    }
+    
+    private BigDecimal calculateSeasonalFactorFromSummary(SeasonalSalesSummary summary, String season) {
+        if (summary.overallBaseSales.compareTo(BigDecimal.ZERO) <= 0) {
+            return BigDecimal.ONE;
+        }
+        
+        BigDecimal seasonalBase = switch (season) {
+            case "SPRING" -> summary.springBaseSales;
+            case "SUMMER" -> summary.summerBaseSales;
+            case "AUTUMN" -> summary.autumnBaseSales;
+            case "WINTER" -> summary.winterBaseSales;
+            default -> BigDecimal.ONE;
+        };
+        
+        if (seasonalBase.compareTo(BigDecimal.ZERO) <= 0) {
+            return BigDecimal.ONE;
+        }
+        
+        BigDecimal factor = seasonalBase.divide(summary.overallBaseSales, 4, RoundingMode.HALF_UP);
+        
+        double factorDouble = factor.doubleValue();
+        factorDouble = Math.max(0.5, Math.min(2.0, factorDouble));
+        
+        return BigDecimal.valueOf(factorDouble).setScale(4, RoundingMode.HALF_UP);
+    }
+    
+    @Data
+    private static class SeasonalSalesSummary {
+        private BigDecimal springBaseSales = BigDecimal.ZERO;
+        private BigDecimal summerBaseSales = BigDecimal.ZERO;
+        private BigDecimal autumnBaseSales = BigDecimal.ZERO;
+        private BigDecimal winterBaseSales = BigDecimal.ZERO;
+        private BigDecimal overallBaseSales = BigDecimal.ZERO;
+        private int springDays = 0;
+        private int summerDays = 0;
+        private int autumnDays = 0;
+        private int winterDays = 0;
+        private int totalDays = 0;
     }
     
     @Data
@@ -640,5 +848,7 @@ public class WeatherSensitivityService {
         private int aboveCount = 0;
         private BigDecimal belowDeviationSum = BigDecimal.ZERO;
         private BigDecimal aboveDeviationSum = BigDecimal.ZERO;
+        private BigDecimal belowSquaredDeviation = BigDecimal.ZERO;
+        private BigDecimal aboveSquaredDeviation = BigDecimal.ZERO;
     }
 }

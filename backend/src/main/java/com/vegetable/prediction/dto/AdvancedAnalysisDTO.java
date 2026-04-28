@@ -118,6 +118,23 @@ public class AdvancedAnalysisDTO {
         private BigDecimal seasonalFactorWinter;
         private BigDecimal extremeTempImpact;
         private BigDecimal heavyRainImpact;
+        private BigDecimal highTempDeviationCoeff;
+        private BigDecimal lowTempDeviationCoeff;
+        private BigDecimal highTempImpact;
+        private BigDecimal lowTempImpact;
+        private Integer highTempCount;
+        private Integer lowTempCount;
+        private String tempImpactDirection;
+        private BigDecimal springBaseDailySales;
+        private BigDecimal summerBaseDailySales;
+        private BigDecimal autumnBaseDailySales;
+        private BigDecimal winterBaseDailySales;
+        private BigDecimal overallBaseDailySales;
+        private Integer springSalesDays;
+        private Integer summerSalesDays;
+        private Integer autumnSalesDays;
+        private Integer winterSalesDays;
+        private Integer totalSalesDays;
     }
     
     @Data

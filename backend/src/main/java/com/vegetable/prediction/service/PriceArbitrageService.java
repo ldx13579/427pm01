@@ -1,6 +1,5 @@
 package com.vegetable.prediction.service;
 
-import com.vegetable.prediction.config.AppConfigProperties;
 import com.vegetable.prediction.dto.AdvancedAnalysisDTO.*;
 import com.vegetable.prediction.entity.*;
 import com.vegetable.prediction.repository.*;
@@ -26,7 +25,7 @@ public class PriceArbitrageService {
     private final MarketPriceRepository marketPriceRepository;
     private final VegetableRepository vegetableRepository;
     private final SalesDataRepository salesDataRepository;
-    private final AppConfigProperties config;
+    private final SystemConfigService systemConfigService;
     
     private static final int RECENT_ACTIVITY_DAYS = 7;
     
@@ -35,7 +34,7 @@ public class PriceArbitrageService {
     public void scheduledPriceArbitrageCheck() {
         log.info("Starting scheduled price arbitrage check...");
         
-        if (!config.getArbitrage().getEnabled()) {
+        if (!systemConfigService.isArbitrageEnabled()) {
             log.info("Price arbitrage check is disabled in config.");
             return;
         }
@@ -49,7 +48,7 @@ public class PriceArbitrageService {
         
         log.info("Found {} recently active vegetables for price arbitrage check.", activeVegetableIds.size());
         
-        BigDecimal thresholdPercent = BigDecimal.valueOf(config.getArbitrage().getDefaultThresholdPercent());
+        BigDecimal thresholdPercent = systemConfigService.getDefaultThresholdPercent();
         
         for (Long vegetableId : activeVegetableIds) {
             try {
@@ -90,11 +89,11 @@ public class PriceArbitrageService {
             .orElseThrow(() -> new RuntimeException("Vegetable not found: " + vegetableId));
         
         List<String> useOriginMarkets = (originMarkets != null && !originMarkets.isEmpty()) 
-            ? originMarkets : config.getArbitrage().getOriginMarkets();
+            ? originMarkets : systemConfigService.getOriginMarkets();
         List<String> useDestMarkets = (destMarkets != null && !destMarkets.isEmpty()) 
-            ? destMarkets : config.getArbitrage().getDestMarkets();
+            ? destMarkets : systemConfigService.getDestMarkets();
         BigDecimal useThreshold = (thresholdPercent != null) 
-            ? thresholdPercent : BigDecimal.valueOf(config.getArbitrage().getDefaultThresholdPercent());
+            ? thresholdPercent : systemConfigService.getDefaultThresholdPercent();
         
         LocalDate today = LocalDate.now();
         
@@ -167,15 +166,15 @@ public class PriceArbitrageService {
             BigDecimal originPrice, BigDecimal destPrice, BigDecimal priceSpread, 
             BigDecimal spreadPercent, BigDecimal thresholdPercent) {
         
+        Map<String, String> regionMap = systemConfigService.getMarketRegionMap();
+        
         PriceArbitrageAlert alert = new PriceArbitrageAlert();
         alert.setVegetableId(vegetable.getId());
         alert.setVegetableName(vegetable.getName());
         alert.setOriginMarket(originMarket);
         alert.setDestMarket(destMarket);
-        alert.setOriginRegion(config.getArbitrage().getMarketRegionMap()
-            .getOrDefault(originMarket, "未知"));
-        alert.setDestRegion(config.getArbitrage().getMarketRegionMap()
-            .getOrDefault(destMarket, "未知"));
+        alert.setOriginRegion(regionMap.getOrDefault(originMarket, "未知"));
+        alert.setDestRegion(regionMap.getOrDefault(destMarket, "未知"));
         alert.setOriginPrice(originPrice);
         alert.setDestPrice(destPrice);
         alert.setPriceSpread(priceSpread);
@@ -317,11 +316,11 @@ public class PriceArbitrageService {
     
     public Map<String, Object> getMarketConfig() {
         Map<String, Object> config = new HashMap<>();
-        config.put("originMarkets", this.config.getArbitrage().getOriginMarkets());
-        config.put("destMarkets", this.config.getArbitrage().getDestMarkets());
-        config.put("defaultThreshold", this.config.getArbitrage().getDefaultThresholdPercent());
-        config.put("marketRegionMap", this.config.getArbitrage().getMarketRegionMap());
-        config.put("enabled", this.config.getArbitrage().getEnabled());
+        config.put("originMarkets", systemConfigService.getOriginMarkets());
+        config.put("destMarkets", systemConfigService.getDestMarkets());
+        config.put("defaultThreshold", systemConfigService.getDefaultThresholdPercent());
+        config.put("marketRegionMap", systemConfigService.getMarketRegionMap());
+        config.put("enabled", systemConfigService.isArbitrageEnabled());
         config.put("recentActivityDays", RECENT_ACTIVITY_DAYS);
         return config;
     }

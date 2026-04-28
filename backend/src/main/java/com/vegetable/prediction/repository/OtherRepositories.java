@@ -8,6 +8,7 @@ import com.vegetable.prediction.entity.MarketingRecommendation;
 import com.vegetable.prediction.entity.PriceArbitrageAlert;
 import com.vegetable.prediction.entity.InventoryLot;
 import com.vegetable.prediction.entity.WeatherSensitivity;
+import com.vegetable.prediction.entity.SystemConfig;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -146,4 +147,19 @@ public interface WeatherSensitivityRepository extends JpaRepository<WeatherSensi
     
     @Query("SELECT AVG(w.tempSensitivity) FROM WeatherSensitivity w WHERE w.regionCode = :regionCode")
     java.math.BigDecimal avgTempSensitivityByRegion(@Param("regionCode") String regionCode);
+}
+
+@Repository
+public interface SystemConfigRepository extends JpaRepository<SystemConfig, Long> {
+    
+    Optional<SystemConfig> findByConfigKey(String configKey);
+    
+    List<SystemConfig> findByIsActiveTrue();
+    
+    List<SystemConfig> findByConfigTypeAndIsActiveTrue(String configType);
+    
+    @Query("SELECT s FROM SystemConfig s WHERE s.configKey LIKE :prefix% AND s.isActive = true")
+    List<SystemConfig> findByConfigKeyPrefix(@Param("prefix") String prefix);
+    
+    boolean existsByConfigKey(String configKey);
 }

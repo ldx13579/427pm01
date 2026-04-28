@@ -34,4 +34,9 @@ public interface SalesDataRepository extends JpaRepository<SalesData, Long> {
     
     @Query("SELECT s FROM SalesData s WHERE s.vegetableId IN :vegetableIds AND s.saleTime BETWEEN :startTime AND :endTime")
     List<SalesData> findByVegetableIdsAndSaleTimeBetween(@Param("vegetableIds") List<Long> vegetableIds, @Param("startTime") LocalDateTime startTime, @Param("endTime") LocalDateTime endTime);
+    
+    List<SalesData> findByVegetableIdAndRegionCode(Long vegetableId, String regionCode);
+    
+    @Query("SELECT DISTINCT s.regionCode FROM SalesData s WHERE s.vegetableId = :vegetableId")
+    List<String> findDistinctRegionCodesByVegetableId(@Param("vegetableId") Long vegetableId);
 }
