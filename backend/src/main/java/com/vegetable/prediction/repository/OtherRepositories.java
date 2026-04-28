@@ -5,6 +5,9 @@ import com.vegetable.prediction.entity.WeatherData;
 import com.vegetable.prediction.entity.LogisticsCost;
 import com.vegetable.prediction.entity.PromotionHistory;
 import com.vegetable.prediction.entity.MarketingRecommendation;
+import com.vegetable.prediction.entity.PriceArbitrageAlert;
+import com.vegetable.prediction.entity.InventoryLot;
+import com.vegetable.prediction.entity.WeatherSensitivity;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -67,4 +70,80 @@ public interface MarketingRecommendationRepository extends JpaRepository<Marketi
     
     @Query("SELECT m FROM MarketingRecommendation m WHERE m.vegetableId = :vegetableId ORDER BY m.createdAt DESC LIMIT :limit")
     List<MarketingRecommendation> findRecentRecommendations(@Param("vegetableId") Long vegetableId, @Param("limit") int limit);
+}
+
+@Repository
+public interface PriceArbitrageAlertRepository extends JpaRepository<PriceArbitrageAlert, Long> {
+    
+    List<PriceArbitrageAlert> findByVegetableId(Long vegetableId);
+    
+    List<PriceArbitrageAlert> findByIsResolvedFalse();
+    
+    List<PriceArbitrageAlert> findByAlertDateBetween(LocalDate startDate, LocalDate endDate);
+    
+    List<PriceArbitrageAlert> findByVegetableIdAndAlertDateBetween(Long vegetableId, LocalDate startDate, LocalDate endDate);
+    
+    @Query("SELECT p FROM PriceArbitrageAlert p WHERE p.alertDate = :alertDate ORDER BY p.spreadPercent DESC")
+    List<PriceArbitrageAlert> findByAlertDate(@Param("alertDate") LocalDate alertDate);
+    
+    @Query("SELECT p FROM PriceArbitrageAlert p WHERE p.vegetableId = :vegetableId AND p.isResolved = false ORDER BY p.alertDate DESC")
+    List<PriceArbitrageAlert> findUnresolvedByVegetableId(@Param("vegetableId") Long vegetableId);
+    
+    long countByIsResolvedFalse();
+    
+    long countByAlertDate(LocalDate alertDate);
+}
+
+@Repository
+public interface InventoryLotRepository extends JpaRepository<InventoryLot, Long> {
+    
+    List<InventoryLot> findByVegetableId(Long vegetableId);
+    
+    List<InventoryLot> findByVegetableIdAndIsDepletedFalse(Long vegetableId);
+    
+    List<InventoryLot> findByIsDepletedFalse();
+    
+    List<InventoryLot> findByIsExpiredFalseAndIsDepletedFalse();
+    
+    List<InventoryLot> findByExpiryDateBetween(LocalDate startDate, LocalDate endDate);
+    
+    List<InventoryLot> findByVegetableIdAndExpiryDateBetween(Long vegetableId, LocalDate startDate, LocalDate endDate);
+    
+    @Query("SELECT i FROM InventoryLot i WHERE i.isExpired = false AND i.isDepleted = false ORDER BY i.expiryDate ASC, i.currentQuantity DESC")
+    List<InventoryLot> findAllActiveOrderByExpiry();
+    
+    @Query("SELECT i FROM InventoryLot i WHERE i.vegetableId = :vegetableId AND i.isExpired = false AND i.isDepleted = false ORDER BY i.expiryDate ASC")
+    List<InventoryLot> findActiveByVegetableIdOrderByExpiry(@Param("vegetableId") Long vegetableId);
+    
+    Optional<InventoryLot> findByLotNumber(String lotNumber);
+    
+    @Query("SELECT SUM(i.currentQuantity) FROM InventoryLot i WHERE i.vegetableId = :vegetableId AND i.isExpired = false AND i.isDepleted = false")
+    java.math.BigDecimal sumCurrentQuantityByVegetableId(@Param("vegetableId") Long vegetableId);
+    
+    long countByIsExpiredTrueAndIsDepletedFalse();
+    
+    @Query("SELECT i FROM InventoryLot i WHERE i.remainingDays <= :days AND i.isExpired = false AND i.isDepleted = false ORDER BY i.remainingDays ASC")
+    List<InventoryLot> findExpiringSoon(@Param("days") int days);
+}
+
+@Repository
+public interface WeatherSensitivityRepository extends JpaRepository<WeatherSensitivity, Long> {
+    
+    List<WeatherSensitivity> findByVegetableId(Long vegetableId);
+    
+    List<WeatherSensitivity> findByRegionCode(String regionCode);
+    
+    Optional<WeatherSensitivity> findByVegetableIdAndRegionCode(Long vegetableId, String regionCode);
+    
+    @Query("SELECT w FROM WeatherSensitivity w WHERE w.vegetableId = :vegetableId ORDER BY w.lastAnalyzedDate DESC LIMIT 1")
+    Optional<WeatherSensitivity> findLatestByVegetableId(@Param("vegetableId") Long vegetableId);
+    
+    @Query("SELECT w FROM WeatherSensitivity w WHERE w.regionCode = :regionCode AND w.confidenceLevel >= :minConfidence")
+    List<WeatherSensitivity> findByRegionCodeAndMinConfidence(@Param("regionCode") String regionCode, @Param("minConfidence") java.math.BigDecimal minConfidence);
+    
+    @Query("SELECT DISTINCT w.regionCode FROM WeatherSensitivity w")
+    List<String> findAllDistinctRegionCodes();
+    
+    @Query("SELECT AVG(w.tempSensitivity) FROM WeatherSensitivity w WHERE w.regionCode = :regionCode")
+    java.math.BigDecimal avgTempSensitivityByRegion(@Param("regionCode") String regionCode);
 }
