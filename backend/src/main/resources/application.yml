@@ -1,0 +1,73 @@
+server:
+  port: 8080
+
+spring:
+  application:
+    name: vegetable-prediction-system
+  
+  datasource:
+    url: jdbc:postgresql://localhost:5432/vegetable_db
+    username: postgres
+    password: password
+    driver-class-name: org.postgresql.Driver
+    hikari:
+      minimum-idle: 5
+      maximum-pool-size: 20
+      idle-timeout: 30000
+      pool-name: VegetableHikariCP
+      max-lifetime: 2000000
+      connection-timeout: 30000
+  
+  jpa:
+    hibernate:
+      ddl-auto: update
+    show-sql: false
+    properties:
+      hibernate:
+        format_sql: true
+        dialect: org.hibernate.dialect.PostgreSQLDialect
+  
+  data:
+    redis:
+      host: localhost
+      port: 6379
+      password: 
+      database: 0
+      timeout: 10000ms
+      lettuce:
+        pool:
+          max-active: 8
+          max-wait: -1ms
+          max-idle: 8
+          min-idle: 0
+  
+  jackson:
+    date-format: yyyy-MM-dd HH:mm:ss
+    time-zone: Asia/Shanghai
+    serialization:
+      write-dates-as-timestamps: false
+
+springdoc:
+  api-docs:
+    path: /api-docs
+  swagger-ui:
+    path: /swagger-ui.html
+    enabled: true
+
+app:
+  prediction:
+    service-url: http://localhost:5000
+    prediction-days: 7
+  data-collection:
+    enabled: true
+    schedule: 0 0 6 * * ?
+  marketing:
+    enable-optimization: true
+  cache:
+    default-expire: 300
+
+logging:
+  level:
+    com.vegetable.prediction: DEBUG
+    org.springframework.web: INFO
+    org.hibernate.SQL: DEBUG
