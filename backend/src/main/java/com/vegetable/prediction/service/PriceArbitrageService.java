@@ -1,5 +1,6 @@
 package com.vegetable.prediction.service;
 
+import com.vegetable.prediction.config.AppConfigProperties;
 import com.vegetable.prediction.dto.AdvancedAnalysisDTO.*;
 import com.vegetable.prediction.entity.*;
 import com.vegetable.prediction.repository.*;
@@ -12,6 +13,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.*;
 import java.util.stream.Collectors;
 
@@ -23,46 +25,61 @@ public class PriceArbitrageService {
     private final PriceArbitrageAlertRepository priceArbitrageAlertRepository;
     private final MarketPriceRepository marketPriceRepository;
     private final VegetableRepository vegetableRepository;
+    private final SalesDataRepository salesDataRepository;
+    private final AppConfigProperties config;
     
-    private static final BigDecimal DEFAULT_THRESHOLD_PERCENT = BigDecimal.valueOf(10);
-    private static final List<String> ORIGIN_MARKETS = Arrays.asList(
-        "山东寿光", "河南商丘", "河北保定", "江苏徐州", "安徽合肥"
-    );
-    private static final List<String> DEST_MARKETS = Arrays.asList(
-        "北京新发地", "上海江桥", "广州江南", "深圳布吉", "杭州勾庄"
-    );
-    
-    private static final Map<String, String> MARKET_REGION_MAP = new HashMap<>();
-    static {
-        MARKET_REGION_MAP.put("山东寿光", "华东");
-        MARKET_REGION_MAP.put("河南商丘", "华中");
-        MARKET_REGION_MAP.put("河北保定", "华北");
-        MARKET_REGION_MAP.put("江苏徐州", "华东");
-        MARKET_REGION_MAP.put("安徽合肥", "华东");
-        MARKET_REGION_MAP.put("北京新发地", "华北");
-        MARKET_REGION_MAP.put("上海江桥", "华东");
-        MARKET_REGION_MAP.put("广州江南", "华南");
-        MARKET_REGION_MAP.put("深圳布吉", "华南");
-        MARKET_REGION_MAP.put("杭州勾庄", "华东");
-    }
+    private static final int RECENT_ACTIVITY_DAYS = 7;
     
     @Scheduled(cron = "0 0 8 * * ?")
     @Transactional
     public void scheduledPriceArbitrageCheck() {
         log.info("Starting scheduled price arbitrage check...");
         
-        List<Vegetable> vegetables = vegetableRepository.findByIsActiveTrue();
-        LocalDate today = LocalDate.now();
+        if (!config.getArbitrage().getEnabled()) {
+            log.info("Price arbitrage check is disabled in config.");
+            return;
+        }
         
-        for (Vegetable veg : vegetables) {
+        List<Long> activeVegetableIds = getRecentlyActiveVegetableIds();
+        
+        if (activeVegetableIds.isEmpty()) {
+            log.info("No recently active vegetables found for price arbitrage check.");
+            return;
+        }
+        
+        log.info("Found {} recently active vegetables for price arbitrage check.", activeVegetableIds.size());
+        
+        BigDecimal thresholdPercent = BigDecimal.valueOf(config.getArbitrage().getDefaultThresholdPercent());
+        
+        for (Long vegetableId : activeVegetableIds) {
             try {
-                checkPriceArbitrage(veg.getId(), null, null, DEFAULT_THRESHOLD_PERCENT);
+                checkPriceArbitrage(vegetableId, null, null, thresholdPercent);
             } catch (Exception e) {
-                log.error("Price arbitrage check failed for vegetable: {}", veg.getName(), e);
+                log.error("Price arbitrage check failed for vegetableId: {}", vegetableId, e);
             }
         }
         
         log.info("Scheduled price arbitrage check completed.");
+    }
+    
+    private List<Long> getRecentlyActiveVegetableIds() {
+        LocalDate today = LocalDate.now();
+        LocalDate weekAgo = today.minusDays(RECENT_ACTIVITY_DAYS);
+        
+        Set<Long> activeIds = new LinkedHashSet<>();
+        
+        List<Long> salesActiveIds = salesDataRepository
+            .findDistinctVegetableIdsBySaleTimeBetween(weekAgo.atStartOfDay(), today.atTime(23, 59, 59));
+        activeIds.addAll(salesActiveIds);
+        
+        List<Long> priceActiveIds = marketPriceRepository
+            .findDistinctVegetableIdsByPriceDateBetween(weekAgo, today);
+        activeIds.addAll(priceActiveIds);
+        
+        log.debug("Found {} vegetables with recent sales, {} with recent price updates", 
+            salesActiveIds.size(), priceActiveIds.size());
+        
+        return new ArrayList<>(activeIds);
     }
     
     @Transactional
@@ -73,11 +90,11 @@ public class PriceArbitrageService {
             .orElseThrow(() -> new RuntimeException("Vegetable not found: " + vegetableId));
         
         List<String> useOriginMarkets = (originMarkets != null && !originMarkets.isEmpty()) 
-            ? originMarkets : ORIGIN_MARKETS;
+            ? originMarkets : config.getArbitrage().getOriginMarkets();
         List<String> useDestMarkets = (destMarkets != null && !destMarkets.isEmpty()) 
-            ? destMarkets : DEST_MARKETS;
+            ? destMarkets : config.getArbitrage().getDestMarkets();
         BigDecimal useThreshold = (thresholdPercent != null) 
-            ? thresholdPercent : DEFAULT_THRESHOLD_PERCENT;
+            ? thresholdPercent : BigDecimal.valueOf(config.getArbitrage().getDefaultThresholdPercent());
         
         LocalDate today = LocalDate.now();
         
@@ -155,8 +172,10 @@ public class PriceArbitrageService {
         alert.setVegetableName(vegetable.getName());
         alert.setOriginMarket(originMarket);
         alert.setDestMarket(destMarket);
-        alert.setOriginRegion(MARKET_REGION_MAP.getOrDefault(originMarket, "未知"));
-        alert.setDestRegion(MARKET_REGION_MAP.getOrDefault(destMarket, "未知"));
+        alert.setOriginRegion(config.getArbitrage().getMarketRegionMap()
+            .getOrDefault(originMarket, "未知"));
+        alert.setDestRegion(config.getArbitrage().getMarketRegionMap()
+            .getOrDefault(destMarket, "未知"));
         alert.setOriginPrice(originPrice);
         alert.setDestPrice(destPrice);
         alert.setPriceSpread(priceSpread);
@@ -298,10 +317,12 @@ public class PriceArbitrageService {
     
     public Map<String, Object> getMarketConfig() {
         Map<String, Object> config = new HashMap<>();
-        config.put("originMarkets", ORIGIN_MARKETS);
-        config.put("destMarkets", DEST_MARKETS);
-        config.put("defaultThreshold", DEFAULT_THRESHOLD_PERCENT);
-        config.put("marketRegionMap", MARKET_REGION_MAP);
+        config.put("originMarkets", this.config.getArbitrage().getOriginMarkets());
+        config.put("destMarkets", this.config.getArbitrage().getDestMarkets());
+        config.put("defaultThreshold", this.config.getArbitrage().getDefaultThresholdPercent());
+        config.put("marketRegionMap", this.config.getArbitrage().getMarketRegionMap());
+        config.put("enabled", this.config.getArbitrage().getEnabled());
+        config.put("recentActivityDays", RECENT_ACTIVITY_DAYS);
         return config;
     }
 }

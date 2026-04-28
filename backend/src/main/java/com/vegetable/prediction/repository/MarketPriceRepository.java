@@ -26,4 +26,10 @@ public interface MarketPriceRepository extends JpaRepository<MarketPrice, Long> 
     List<MarketPrice> findUncleanedData();
     
     List<MarketPrice> findByMarketAndPriceDateBetween(String market, LocalDate startDate, LocalDate endDate);
+    
+    @Query("SELECT DISTINCT m.vegetableId FROM MarketPrice m WHERE m.priceDate >= :startDate")
+    List<Long> findDistinctVegetableIdsByPriceDateAfter(@Param("startDate") LocalDate startDate);
+    
+    @Query("SELECT DISTINCT m.vegetableId FROM MarketPrice m WHERE m.priceDate BETWEEN :startDate AND :endDate")
+    List<Long> findDistinctVegetableIdsByPriceDateBetween(@Param("startDate") LocalDate startDate, @Param("endDate") LocalDate endDate);
 }

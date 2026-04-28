@@ -65,6 +65,35 @@ app:
     enable-optimization: true
   cache:
     default-expire: 300
+  arbitrage:
+    enabled: true
+    default-threshold-percent: 10
+    origin-markets:
+      - "山东寿光"
+      - "河南商丘"
+      - "河北保定"
+      - "江苏徐州"
+      - "安徽合肥"
+    dest-markets:
+      - "北京新发地"
+      - "上海江桥"
+      - "广州江南"
+      - "深圳布吉"
+      - "杭州勾庄"
+    market-region-map:
+      "山东寿光": "华东"
+      "河南商丘": "华中"
+      "河北保定": "华北"
+      "江苏徐州": "华东"
+      "安徽合肥": "华东"
+      "北京新发地": "华北"
+      "上海江桥": "华东"
+      "广州江南": "华南"
+      "深圳布吉": "华南"
+      "杭州勾庄": "华东"
+  sensitivity:
+    historical-days: 90
+    min-confidence: 0.6
 
 logging:
   level:
