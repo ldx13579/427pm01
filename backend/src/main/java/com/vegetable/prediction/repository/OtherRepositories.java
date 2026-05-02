@@ -96,38 +96,6 @@ public interface PriceArbitrageAlertRepository extends JpaRepository<PriceArbitr
 }
 
 @Repository
-public interface InventoryLotRepository extends JpaRepository<InventoryLot, Long> {
-    
-    List<InventoryLot> findByVegetableId(Long vegetableId);
-    
-    List<InventoryLot> findByVegetableIdAndIsDepletedFalse(Long vegetableId);
-    
-    List<InventoryLot> findByIsDepletedFalse();
-    
-    List<InventoryLot> findByIsExpiredFalseAndIsDepletedFalse();
-    
-    List<InventoryLot> findByExpiryDateBetween(LocalDate startDate, LocalDate endDate);
-    
-    List<InventoryLot> findByVegetableIdAndExpiryDateBetween(Long vegetableId, LocalDate startDate, LocalDate endDate);
-    
-    @Query("SELECT i FROM InventoryLot i WHERE i.isExpired = false AND i.isDepleted = false ORDER BY i.expiryDate ASC, i.currentQuantity DESC")
-    List<InventoryLot> findAllActiveOrderByExpiry();
-    
-    @Query("SELECT i FROM InventoryLot i WHERE i.vegetableId = :vegetableId AND i.isExpired = false AND i.isDepleted = false ORDER BY i.expiryDate ASC")
-    List<InventoryLot> findActiveByVegetableIdOrderByExpiry(@Param("vegetableId") Long vegetableId);
-    
-    Optional<InventoryLot> findByLotNumber(String lotNumber);
-    
-    @Query("SELECT SUM(i.currentQuantity) FROM InventoryLot i WHERE i.vegetableId = :vegetableId AND i.isExpired = false AND i.isDepleted = false")
-    java.math.BigDecimal sumCurrentQuantityByVegetableId(@Param("vegetableId") Long vegetableId);
-    
-    long countByIsExpiredTrueAndIsDepletedFalse();
-    
-    @Query("SELECT i FROM InventoryLot i WHERE i.remainingDays <= :days AND i.isExpired = false AND i.isDepleted = false ORDER BY i.remainingDays ASC")
-    List<InventoryLot> findExpiringSoon(@Param("days") int days);
-}
-
-@Repository
 public interface WeatherSensitivityRepository extends JpaRepository<WeatherSensitivity, Long> {
     
     List<WeatherSensitivity> findByVegetableId(Long vegetableId);
@@ -162,4 +130,111 @@ public interface SystemConfigRepository extends JpaRepository<SystemConfig, Long
     List<SystemConfig> findByConfigKeyPrefix(@Param("prefix") String prefix);
     
     boolean existsByConfigKey(String configKey);
+}
+
+@Repository
+public interface InventoryLotRepository extends JpaRepository<InventoryLot, Long> {
+    
+    List<InventoryLot> findByVegetableId(Long vegetableId);
+    
+    List<InventoryLot> findByVegetableIdAndIsDepletedFalse(Long vegetableId);
+    
+    List<InventoryLot> findByIsDepletedFalse();
+    
+    List<InventoryLot> findByIsExpiredFalseAndIsDepletedFalse();
+    
+    List<InventoryLot> findByExpiryDateBetween(LocalDate startDate, LocalDate endDate);
+    
+    List<InventoryLot> findByVegetableIdAndExpiryDateBetween(Long vegetableId, LocalDate startDate, LocalDate endDate);
+    
+    @Query("SELECT i FROM InventoryLot i WHERE i.isExpired = false AND i.isDepleted = false ORDER BY i.expiryDate ASC, i.currentQuantity DESC")
+    List<InventoryLot> findAllActiveOrderByExpiry();
+    
+    @Query("SELECT i FROM InventoryLot i WHERE i.vegetableId = :vegetableId AND i.isExpired = false AND i.isDepleted = false ORDER BY i.expiryDate ASC")
+    List<InventoryLot> findActiveByVegetableIdOrderByExpiry(@Param("vegetableId") Long vegetableId);
+    
+    Optional<InventoryLot> findByLotNumber(String lotNumber);
+    
+    @Query("SELECT SUM(i.currentQuantity) FROM InventoryLot i WHERE i.vegetableId = :vegetableId AND i.isExpired = false AND i.isDepleted = false")
+    java.math.BigDecimal sumCurrentQuantityByVegetableId(@Param("vegetableId") Long vegetableId);
+    
+    long countByIsExpiredTrueAndIsDepletedFalse();
+    
+    @Query("SELECT i FROM InventoryLot i WHERE i.remainingDays <= :days AND i.isExpired = false AND i.isDepleted = false ORDER BY i.remainingDays ASC")
+    List<InventoryLot> findExpiringSoon(@Param("days") int days);
+    
+    @Query("SELECT i FROM InventoryLot i WHERE i.isMustClearTonight = true AND i.isExpired = false AND i.isDepleted = false ORDER BY i.remainingHours ASC")
+    List<InventoryLot> findMustClearTonight();
+    
+    @Query("SELECT i FROM InventoryLot i WHERE i.remainingHours <= :hours AND i.isExpired = false AND i.isDepleted = false ORDER BY i.remainingHours ASC")
+    List<InventoryLot> findByRemainingHoursLessThanEqualOrderByRemainingHoursAsc(@Param("hours") Long hours);
+    
+    @Query("SELECT i FROM InventoryLot i WHERE i.isExpired = false AND i.isDepleted = false ORDER BY i.remainingHours ASC")
+    List<InventoryLot> findAllActiveOrderByRemainingHours();
+    
+    @Query("SELECT COUNT(i) FROM InventoryLot i WHERE i.isMustClearTonight = true AND i.isExpired = false AND i.isDepleted = false")
+    long countMustClearTonight();
+    
+    @Query("SELECT COUNT(i) FROM InventoryLot i WHERE i.broadcastTriggered = false AND i.isMustClearTonight = true AND i.isExpired = false AND i.isDepleted = false")
+    long countPendingBroadcastTriggers();
+    
+    List<InventoryLot> findByBroadcastTriggeredFalseAndIsMustClearTonightTrue();
+}
+
+@Repository
+public interface PriceAdjustmentSuggestionRepository extends JpaRepository<PriceAdjustmentSuggestion, Long> {
+    
+    List<PriceAdjustmentSuggestion> findByStatusOrderByCreatedAtDesc(String status);
+    
+    List<PriceAdjustmentSuggestion> findByVegetableIdOrderByCreatedAtDesc(Long vegetableId);
+    
+    List<PriceAdjustmentSuggestion> findByIsImplementedFalse();
+    
+    @Query("SELECT p FROM PriceAdjustmentSuggestion p WHERE p.suggestionDate >= :date ORDER BY p.spreadPercent DESC")
+    List<PriceAdjustmentSuggestion> findRecentSuggestions(@Param("date") LocalDate date);
+    
+    @Query("SELECT COUNT(p) FROM PriceAdjustmentSuggestion p WHERE p.status = 'PENDING'")
+    long countPendingSuggestions();
+    
+    List<PriceAdjustmentSuggestion> findBySpreadPercentGreaterThanEqualOrderByCreatedAtDesc(java.math.BigDecimal percent);
+}
+
+@Repository
+public interface StoreBroadcastScriptRepository extends JpaRepository<StoreBroadcastScript, Long> {
+    
+    List<StoreBroadcastScript> findByBroadcastStatusOrderByCreatedAtDesc(String status);
+    
+    List<StoreBroadcastScript> findByVegetableIdOrderByCreatedAtDesc(Long vegetableId);
+    
+    List<StoreBroadcastScript> findByIsBroadcastedFalse();
+    
+    List<StoreBroadcastScript> findByTriggerDateAndIsBroadcastedFalse(LocalDate triggerDate);
+    
+    @Query("SELECT s FROM StoreBroadcastScript s WHERE s.remainingHours <= :hours AND s.isBroadcasted = false ORDER BY s.remainingHours ASC")
+    List<StoreBroadcastScript> findUrgentScripts(@Param("hours") Integer hours);
+    
+    List<StoreBroadcastScript> findByPriorityLevelOrderByCreatedAtDesc(String priorityLevel);
+    
+    @Query("SELECT COUNT(s) FROM StoreBroadcastScript s WHERE s.broadcastStatus = 'PENDING'")
+    long countPendingBroadcasts();
+}
+
+@Repository
+public interface ExtremeWeatherAdjustmentRepository extends JpaRepository<ExtremeWeatherAdjustment, Long> {
+    
+    List<ExtremeWeatherAdjustment> findByStatusOrderByCreatedAtDesc(String status);
+    
+    List<ExtremeWeatherAdjustment> findByVegetableIdOrderByCreatedAtDesc(Long vegetableId);
+    
+    List<ExtremeWeatherAdjustment> findByRegionCodeOrderByCreatedAtDesc(String regionCode);
+    
+    List<ExtremeWeatherAdjustment> findByNotificationSentFalse();
+    
+    @Query("SELECT e FROM ExtremeWeatherAdjustment e WHERE e.forecastStartDate >= :date ORDER BY e.createdAt DESC")
+    List<ExtremeWeatherAdjustment> findUpcomingAdjustments(@Param("date") LocalDate date);
+    
+    @Query("SELECT COUNT(e) FROM ExtremeWeatherAdjustment e WHERE e.status = 'PENDING'")
+    long countPendingAdjustments();
+    
+    List<ExtremeWeatherAdjustment> findByWeatherEventTypeOrderByCreatedAtDesc(String weatherEventType);
 }

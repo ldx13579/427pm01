@@ -66,21 +66,37 @@ public class InventorySchedulingService {
         lot.setSupplier(request.getSupplier());
         lot.setOriginRegion(request.getOriginRegion());
         
-        if (request.getReceivedDate() != null) {
+        if (request.getReceivedDateTime() != null) {
+            lot.setReceivedDateTime(request.getReceivedDateTime());
+            lot.setReceivedDate(request.getReceivedDateTime().toLocalDate());
+        } else if (request.getReceivedDate() != null) {
             lot.setReceivedDate(request.getReceivedDate());
         } else {
             lot.setReceivedDate(LocalDate.now());
         }
         
-        if (request.getFreshnessDays() != null) {
+        if (request.getFreshnessHours() != null) {
+            lot.setFreshnessHours(request.getFreshnessHours());
+            lot.setFreshnessDays((int) Math.ceil((double) request.getFreshnessHours() / 24));
+        } else if (request.getFreshnessDays() != null) {
             lot.setFreshnessDays(request.getFreshnessDays());
+            lot.setFreshnessHours(request.getFreshnessDays() * 24);
         } else if (vegetable.getFreshnessDays() != null) {
             lot.setFreshnessDays(vegetable.getFreshnessDays());
+            lot.setFreshnessHours(vegetable.getFreshnessDays() * 24);
         } else {
-            lot.setFreshnessDays(getDefaultFreshnessDays(vegetable.getCategory()));
+            int defaultDays = getDefaultFreshnessDays(vegetable.getCategory());
+            lot.setFreshnessDays(defaultDays);
+            lot.setFreshnessHours(defaultDays * 24);
         }
         
-        lot.setExpiryDate(lot.getReceivedDate().plusDays(lot.getFreshnessDays()));
+        if (lot.getReceivedDateTime() != null && lot.getFreshnessHours() != null) {
+            lot.setExpiryDateTime(lot.getReceivedDateTime().plusHours(lot.getFreshnessHours()));
+            lot.setExpiryDate(lot.getExpiryDateTime().toLocalDate());
+        } else if (lot.getReceivedDate() != null && lot.getFreshnessDays() != null) {
+            lot.setExpiryDate(lot.getReceivedDate().plusDays(lot.getFreshnessDays()));
+        }
+        
         lot.setStorageLocation(request.getStorageLocation());
         lot.setLotStatus("ACTIVE");
         lot.setIsExpired(false);
@@ -141,7 +157,7 @@ public class InventorySchedulingService {
         FirstOutSummary summary = new FirstOutSummary();
         summary.setAnalysisDate(LocalDate.now());
         
-        List<InventoryLot> activeLots = inventoryLotRepository.findAllActiveOrderByExpiry();
+        List<InventoryLot> activeLots = inventoryLotRepository.findAllActiveOrderByRemainingHours();
         
         Map<Long, List<InventoryLot>> lotsByVegetable = activeLots.stream()
             .collect(Collectors.groupingBy(InventoryLot::getVegetableId));
@@ -171,6 +187,22 @@ public class InventorySchedulingService {
             
             InventoryLot firstLot = lots.get(0);
             dto.setTotalRemainingDays(firstLot.getRemainingDays());
+            dto.setTotalRemainingHours(firstLot.getRemainingHours());
+            dto.setIsMustClearTonight(firstLot.getIsMustClearTonight());
+            dto.setMustClearTag(firstLot.getMustClearTag());
+            
+            if (firstLot.getRemainingHours() != null) {
+                long hours = firstLot.getRemainingHours();
+                if (hours <= 6) {
+                    dto.setUrgency("MUST_CLEAR");
+                } else if (hours <= 12) {
+                    dto.setUrgency("URGENT");
+                } else if (hours <= 24) {
+                    dto.setUrgency("WARNING");
+                } else {
+                    dto.setUrgency("NORMAL");
+                }
+            }
             
             BigDecimal totalQuantity = lots.stream()
                 .map(InventoryLot::getCurrentQuantity)
@@ -189,22 +221,34 @@ public class InventorySchedulingService {
             dto.setPredictedDailySales(predictedDailySales);
             dto.setPredicted7DaysSales(predictedDailySales.multiply(BigDecimal.valueOf(7)));
             
-            boolean needsUrgent = firstLot.getRemainingDays() != null && 
-                firstLot.getRemainingDays() <= URGENCY_THRESHOLD_DAYS;
+            boolean isMustClearTonight = firstLot.getIsMustClearTonight() != null 
+                && firstLot.getIsMustClearTonight();
+            boolean needsUrgent = isMustClearTonight || 
+                (firstLot.getRemainingDays() != null && firstLot.getRemainingDays() <= URGENCY_THRESHOLD_DAYS);
             dto.setNeedsUrgentSale(needsUrgent);
             
             if (needsUrgent) {
                 expiringLots += lots.size();
                 expiringQuantity = expiringQuantity.add(totalQuantity);
                 
+                int remainingForCalculation = firstLot.getRemainingDays() != null 
+                    ? firstLot.getRemainingDays() 
+                    : (firstLot.getRemainingHours() != null 
+                        ? (int) Math.max(1, Math.ceil((double) firstLot.getRemainingHours() / 24))
+                        : 3);
+                
                 BigDecimal unsoldAfterExpiry = calculateUnsoldAfterExpiry(
-                    totalQuantity, firstLot.getRemainingDays(), predictedDailySales);
+                    totalQuantity, remainingForCalculation, predictedDailySales);
                 estimatedLoss = estimatedLoss.add(unsoldAfterExpiry.multiply(
                     firstLot.getPurchasePrice() != null ? firstLot.getPurchasePrice() : BigDecimal.valueOf(5)
                 ));
             }
             
-            if (needsUrgent) {
+            if (isMustClearTonight) {
+                dto.setRecommendedAction(generateMustClearRecommendation(vegetable, firstLot));
+                dto.setBroadcastScriptContent(generateBroadcastContent(vegetable, firstLot));
+                urgentItems.add(0, dto);
+            } else if (needsUrgent) {
                 dto.setRecommendedAction(generateUrgentRecommendation(vegetable, firstLot.getRemainingDays()));
                 urgentItems.add(dto);
             } else {
@@ -221,13 +265,56 @@ public class InventorySchedulingService {
         summary.setExpiringQuantity(expiringQuantity);
         summary.setEstimatedLoss(estimatedLoss.setScale(2, RoundingMode.HALF_UP));
         
-        urgentItems.sort(Comparator.comparing(FirstOutListDTO::getPriorityScore, Comparator.reverseOrder()));
-        normalItems.sort(Comparator.comparing(FirstOutListDTO::getTotalRemainingDays));
+        urgentItems.sort(Comparator.comparing(dto -> {
+            if (dto.getTotalRemainingHours() != null) {
+                return dto.getTotalRemainingHours();
+            }
+            return dto.getTotalRemainingDays() != null ? Long.valueOf(dto.getTotalRemainingDays() * 24) : Long.MAX_VALUE;
+        }));
+        normalItems.sort(Comparator.comparing(dto -> {
+            if (dto.getTotalRemainingHours() != null) {
+                return dto.getTotalRemainingHours();
+            }
+            return dto.getTotalRemainingDays() != null ? Long.valueOf(dto.getTotalRemainingDays() * 24) : Long.MAX_VALUE;
+        }));
         
         summary.setUrgentItems(urgentItems);
         summary.setNormalItems(normalItems);
         
         return summary;
+    }
+    
+    private String generateMustClearRecommendation(Vegetable vegetable, InventoryLot lot) {
+        Long remainingHours = lot.getRemainingHours();
+        if (remainingHours == null) {
+            remainingHours = 6L;
+        }
+        
+        if (remainingHours <= 3) {
+            return String.format("【极度紧急】%s剩余可售时间仅%d小时！必须今晚清库！建议：立即启动买一送一活动，" +
+                "配合组合套餐快速清库，安排专人重点推荐，必要时启动员工内购通道。", 
+                vegetable.getName(), remainingHours);
+        }
+        
+        return String.format("【今晚必清】%s剩余可售时间仅%d小时，低于6小时阈值！建议：" +
+            "立即设置50%折扣或买一送一，线上线下联动促销，配合店内广播反复播报，优先推荐给会员客户。", 
+            vegetable.getName(), remainingHours);
+    }
+    
+    private String generateBroadcastContent(Vegetable vegetable, InventoryLot lot) {
+        Long remainingHours = lot.getRemainingHours();
+        if (remainingHours == null) remainingHours = 6L;
+        
+        BigDecimal price = lot.getPurchasePrice();
+        double originalPrice = price != null ? price.doubleValue() : 8.0;
+        double discountedPrice = originalPrice * 0.5;
+        
+        return String.format(
+            "各位顾客朋友们，请注意！今日特价推荐：新鲜%s即将过保质期，" +
+            "现在推出限时特惠活动！原价%.1f元/公斤，现价仅需%.1f元/公斤！" +
+            "数量有限，先到先得，请抓紧时间选购！",
+            vegetable.getName(), originalPrice, discountedPrice
+        );
     }
     
     private BigDecimal calculatePredictedDailySales(Long vegetableId) {
@@ -345,9 +432,13 @@ public class InventorySchedulingService {
         dto.setSupplier(lot.getSupplier());
         dto.setOriginRegion(lot.getOriginRegion());
         dto.setReceivedDate(lot.getReceivedDate());
+        dto.setReceivedDateTime(lot.getReceivedDateTime());
         dto.setExpiryDate(lot.getExpiryDate());
+        dto.setExpiryDateTime(lot.getExpiryDateTime());
         dto.setFreshnessDays(lot.getFreshnessDays());
+        dto.setFreshnessHours(lot.getFreshnessHours());
         dto.setRemainingDays(lot.getRemainingDays());
+        dto.setRemainingHours(lot.getRemainingHours());
         dto.setFreshnessPercent(lot.getFreshnessPercent());
         dto.setStorageLocation(lot.getStorageLocation());
         dto.setLotStatus(lot.getLotStatus());
@@ -355,6 +446,24 @@ public class InventorySchedulingService {
         dto.setIsExpired(lot.getIsExpired());
         dto.setIsDepleted(lot.getIsDepleted());
         dto.setLossQuantity(lot.getLossQuantity());
+        dto.setIsMustClearTonight(lot.getIsMustClearTonight());
+        dto.setMustClearTag(lot.getMustClearTag());
+        dto.setBroadcastTriggered(lot.getBroadcastTriggered());
+        dto.setBroadcastTriggeredAt(lot.getBroadcastTriggeredAt());
+        
+        if (lot.getRemainingHours() != null) {
+            long hours = lot.getRemainingHours();
+            if (hours <= 6) {
+                dto.setUrgency("MUST_CLEAR");
+            } else if (hours <= 12) {
+                dto.setUrgency("URGENT");
+            } else if (hours <= 24) {
+                dto.setUrgency("WARNING");
+            } else {
+                dto.setUrgency("NORMAL");
+            }
+        }
+        
         return dto;
     }
     

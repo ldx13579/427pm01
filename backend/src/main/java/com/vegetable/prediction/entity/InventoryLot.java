@@ -3,8 +3,11 @@ package com.vegetable.prediction.entity;
 import jakarta.persistence.*;
 import lombok.Data;
 import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.LocalTime;
 
 @Data
 @Entity
@@ -45,14 +48,32 @@ public class InventoryLot {
     @Column(name = "received_date")
     private LocalDate receivedDate;
     
+    @Column(name = "received_time")
+    private LocalTime receivedTime;
+    
+    @Column(name = "received_datetime")
+    private LocalDateTime receivedDateTime;
+    
     @Column(name = "expiry_date")
     private LocalDate expiryDate;
+    
+    @Column(name = "expiry_time")
+    private LocalTime expiryTime;
+    
+    @Column(name = "expiry_datetime")
+    private LocalDateTime expiryDateTime;
     
     @Column(name = "freshness_days")
     private Integer freshnessDays;
     
+    @Column(name = "freshness_hours")
+    private Integer freshnessHours;
+    
     @Column(name = "remaining_days")
     private Integer remainingDays;
+    
+    @Column(name = "remaining_hours")
+    private Long remainingHours;
     
     @Column(name = "freshness_percent")
     private BigDecimal freshnessPercent;
@@ -78,6 +99,18 @@ public class InventoryLot {
     @Column(name = "loss_quantity", precision = 10, scale = 2)
     private BigDecimal lossQuantity = BigDecimal.ZERO;
     
+    @Column(name = "is_must_clear_tonight")
+    private Boolean isMustClearTonight = false;
+    
+    @Column(name = "must_clear_tag")
+    private String mustClearTag;
+    
+    @Column(name = "broadcast_triggered")
+    private Boolean broadcastTriggered = false;
+    
+    @Column(name = "broadcast_triggered_at")
+    private LocalDateTime broadcastTriggeredAt;
+    
     @Column(name = "notes")
     private String notes;
     
@@ -94,27 +127,75 @@ public class InventoryLot {
         if (receivedDate == null) {
             receivedDate = LocalDate.now();
         }
-        calculateRemainingDays();
+        if (receivedDateTime == null) {
+            if (receivedTime != null) {
+                receivedDateTime = LocalDateTime.of(receivedDate, receivedTime);
+            } else {
+                receivedDateTime = LocalDateTime.now();
+            }
+        }
+        if (freshnessHours == null && freshnessDays != null) {
+            freshnessHours = freshnessDays * 24;
+        }
+        if (expiryDateTime == null && freshnessHours != null) {
+            expiryDateTime = receivedDateTime.plusHours(freshnessHours);
+            expiryDate = expiryDateTime.toLocalDate();
+            expiryTime = expiryDateTime.toLocalTime();
+        } else if (expiryDate != null && expiryTime == null) {
+            expiryTime = LocalTime.of(23, 59, 59);
+            expiryDateTime = LocalDateTime.of(expiryDate, expiryTime);
+        }
+        calculateRemainingHours();
     }
     
     @PreUpdate
     protected void onUpdate() {
         updatedAt = LocalDateTime.now();
-        calculateRemainingDays();
+        calculateRemainingHours();
     }
     
-    public void calculateRemainingDays() {
-        if (expiryDate != null) {
-            remainingDays = (int) LocalDate.now().until(expiryDate).getDays();
-            if (freshnessDays != null && freshnessDays > 0) {
-                freshnessPercent = BigDecimal.valueOf(Math.max(0, remainingDays))
-                    .divide(BigDecimal.valueOf(freshnessDays), 4, java.math.RoundingMode.HALF_UP)
+    public void calculateRemainingHours() {
+        if (expiryDateTime != null) {
+            LocalDateTime now = LocalDateTime.now();
+            Duration duration = Duration.between(now, expiryDateTime);
+            remainingHours = duration.toHours();
+            
+            if (remainingDays == null || freshnessDays != null) {
+                if (remainingHours >= 0) {
+                    remainingDays = (int) Math.ceil((double) remainingHours / 24);
+                } else {
+                    remainingDays = -1;
+                }
+            }
+            
+            if (freshnessHours != null && freshnessHours > 0) {
+                long effectiveHours = Math.max(0, remainingHours);
+                freshnessPercent = BigDecimal.valueOf(effectiveHours)
+                    .divide(BigDecimal.valueOf(freshnessHours), 4, RoundingMode.HALF_UP)
+                    .multiply(BigDecimal.valueOf(100));
+            } else if (freshnessDays != null && freshnessDays > 0) {
+                int effectiveDays = Math.max(0, remainingDays);
+                freshnessPercent = BigDecimal.valueOf(effectiveDays)
+                    .divide(BigDecimal.valueOf(freshnessDays), 4, RoundingMode.HALF_UP)
                     .multiply(BigDecimal.valueOf(100));
             }
-            isExpired = remainingDays < 0;
+            
+            isExpired = remainingHours < 0;
+            
+            if (remainingHours >= 0 && remainingHours <= 6) {
+                isMustClearTonight = true;
+                mustClearTag = "今晚必清";
+            } else {
+                isMustClearTonight = false;
+                mustClearTag = null;
+            }
         }
         if (currentQuantity != null) {
             isDepleted = currentQuantity.compareTo(BigDecimal.ZERO) <= 0;
         }
+    }
+    
+    public void calculateRemainingDays() {
+        calculateRemainingHours();
     }
 }

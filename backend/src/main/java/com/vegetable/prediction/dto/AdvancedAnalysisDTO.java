@@ -54,9 +54,13 @@ public class AdvancedAnalysisDTO {
         private String supplier;
         private String originRegion;
         private LocalDate receivedDate;
+        private LocalDateTime receivedDateTime;
         private LocalDate expiryDate;
+        private LocalDateTime expiryDateTime;
         private Integer freshnessDays;
+        private Integer freshnessHours;
         private Integer remainingDays;
+        private Long remainingHours;
         private BigDecimal freshnessPercent;
         private String storageLocation;
         private String lotStatus;
@@ -64,6 +68,11 @@ public class AdvancedAnalysisDTO {
         private Boolean isExpired;
         private Boolean isDepleted;
         private BigDecimal lossQuantity;
+        private Boolean isMustClearTonight;
+        private String mustClearTag;
+        private Boolean broadcastTriggered;
+        private LocalDateTime broadcastTriggeredAt;
+        private String urgency;
     }
     
     @Data
@@ -72,14 +81,20 @@ public class AdvancedAnalysisDTO {
         private String vegetableName;
         private String category;
         private Integer totalRemainingDays;
+        private Long totalRemainingHours;
         private BigDecimal totalCurrentQuantity;
         private Integer freshnessDays;
+        private Integer freshnessHours;
         private BigDecimal priorityScore;
         private BigDecimal predictedDailySales;
         private BigDecimal predicted7DaysSales;
         private Boolean needsUrgentSale;
+        private Boolean isMustClearTonight;
+        private String mustClearTag;
+        private String urgency;
         private List<InventoryLotDTO> lots;
         private String recommendedAction;
+        private String broadcastScriptContent;
     }
     
     @Data
@@ -187,7 +202,9 @@ public class AdvancedAnalysisDTO {
         private String supplier;
         private String originRegion;
         private LocalDate receivedDate;
+        private LocalDateTime receivedDateTime;
         private Integer freshnessDays;
+        private Integer freshnessHours;
         private String storageLocation;
     }
     
